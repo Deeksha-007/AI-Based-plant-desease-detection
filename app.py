@@ -1,0 +1,175 @@
+import json
+import numpy as np
+import streamlit as st
+from PIL import Image
+from tensorflow.keras import layers, models
+from tensorflow.keras.applications import MobileNetV2
+from tensorflow.keras.applications.mobilenet_v2 import (
+    preprocess_input,
+    decode_predictions
+)
+
+IMG = 128
+
+
+def build_model(n):
+    return models.Sequential([
+        layers.Input((IMG, IMG, 3)),
+        layers.Conv2D(32, 3, activation="relu"),
+        layers.MaxPooling2D(),
+        layers.Conv2D(64, 3, activation="relu"),
+        layers.MaxPooling2D(),
+        layers.Conv2D(128, 3, activation="relu"),
+        layers.MaxPooling2D(),
+        layers.Flatten(),
+        layers.Dense(128, activation="relu"),
+        layers.Dropout(0.5),
+        layers.Dense(n, activation="softmax"),
+    ])
+
+
+@st.cache_resource
+def load():
+    with open("class_names.json") as f:
+        names = json.load(f)
+
+    model = build_model(len(names))
+    model.load_weights("model.weights.h5")
+
+    object_model = MobileNetV2(
+        weights="imagenet",
+        include_top=True
+    )
+
+    return model, names, object_model
+
+
+def clean(n):
+    return n.replace("_", " - ").replace("_", " ")
+
+
+model, class_names, object_model = load()
+
+st.title("AI-Based Plant Disease Detection")
+st.write("Upload a plant leaf image or take a photo.")
+
+mode = st.radio(
+    "Choose input method",
+    ["Upload image", "Take a photo"],
+    horizontal=True
+)
+
+if mode == "Upload image":
+    file = st.file_uploader(
+        "Choose an image",
+        type=["jpg", "jpeg", "png"]
+    )
+else:
+    file = st.camera_input("Take a leaf photo")
+
+
+obvious_objects = {
+    "book", "book_jacket", "binder", "envelope",
+    "packet", "carton", "rocking_chair",
+    "folding_chair", "chair", "dining_table",
+    "park_bench", "plate_rack", "handbag",
+    "water_bottle", "desk", "table"
+}
+
+
+if file:
+    img = Image.open(file).convert("RGB")
+
+    st.image(
+        img,
+        caption="Selected image",
+        width="stretch"
+    )
+
+    # Stage 1: Preliminary object screening
+    object_img = img.resize((224, 224))
+    object_array = np.array(
+        object_img,
+        dtype="float32"
+    )
+
+    object_array = preprocess_input(object_array)
+    object_array = object_array[np.newaxis, ...]
+
+    predictions = object_model.predict(
+        object_array,
+        verbose=0
+    )
+
+    results = decode_predictions(
+        predictions,
+        top=5
+    )[0]
+
+    labels = [
+        label.lower()
+        for _, label, _ in results
+    ]
+
+    st.subheader("Preliminary image screening")
+
+    if any(label in obvious_objects for label in labels):
+        st.error(
+            "This image appears to contain a non-leaf object. "
+            "Please upload a clear plant leaf image."
+        )
+
+        st.write("Detected object labels:")
+        for _, label, probability in results:
+            st.write(
+                f"- {label}: {probability * 100:.2f}%"
+            )
+
+        st.stop()
+
+    st.info(
+        "No obvious non-leaf object was detected. "
+        "Please check the image yourself."
+    )
+
+    confirmed = st.checkbox(
+        "I confirm that this image clearly shows a real plant leaf."
+    )
+
+    if not confirmed:
+        st.warning(
+            "Please confirm the image before continuing."
+        )
+
+    else:
+        # Stage 2: Existing disease classifier
+        st.subheader("Plant disease classification")
+
+        x = np.array(
+            img.resize((IMG, IMG)),
+            dtype="float32"
+        ) / 255.0
+
+        probs = model.predict(
+            x[np.newaxis, ...],
+            verbose=0
+        )[0]
+
+        top = np.argsort(probs)[::-1][:3]
+
+        st.success(
+            f"Predicted class: {clean(class_names[top[0]])}"
+        )
+
+        st.write(
+            f"Model score (not guaranteed certainty): "
+            f"{probs[top[0]] * 100:.2f}%"
+        )
+
+        st.write("Top 3 predictions:")
+
+        for i in top:
+            st.write(
+                f"- {clean(class_names[i])}: "
+                f"{probs[i] * 100:.2f}%"
+            )
