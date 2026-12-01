@@ -162,7 +162,7 @@ if file:
         )
 
         st.write(
-            f"Model score (not guaranteed certainty): "
+            f"Confidence Score: "
             f"{probs[top[0]] * 100:.2f}%"
         )
 
