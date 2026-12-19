@@ -11,6 +11,61 @@ from tensorflow.keras.applications.mobilenet_v2 import (
 
 IMG = 128
 
+# Page configuration
+st.set_page_config(
+    page_title="AI Plant Disease Detection",
+    page_icon="🌿",
+    layout="centered"
+)
+
+# Simple nature-inspired styling
+st.markdown("""
+<style>
+    .stApp {
+        background-color: #f5faf5;
+    }
+
+    h1 {
+        color: #246b45;
+        text-align: center;
+        font-size: 34px;
+    }
+
+    h2, h3 {
+        color: #28734b;
+    }
+
+    .subtitle {
+        text-align: center;
+        color: #607568;
+        font-size: 17px;
+        margin-bottom: 25px;
+    }
+
+    .welcome {
+        background-color: #e5f3e8;
+        padding: 18px;
+        border-radius: 12px;
+        text-align: center;
+        color: #285c3c;
+        margin-bottom: 22px;
+    }
+
+    .footer {
+        text-align: center;
+        color: #718477;
+        font-size: 13px;
+        padding: 25px 0 10px 0;
+    }
+
+    div.stButton > button {
+        background-color: #28734b;
+        color: white;
+        border-radius: 8px;
+    }
+</style>
+""", unsafe_allow_html=True)
+
 
 def build_model(n):
     return models.Sequential([
@@ -45,13 +100,34 @@ def load():
 
 
 def clean(n):
-    return n.replace("_", " - ").replace("_", " ")
+    return n.replace("_", " ").strip()
 
 
 model, class_names, object_model = load()
 
-st.title("AI-Based Plant Disease Detection")
-st.write("Upload a plant leaf image or take a photo.")
+
+# Website heading
+st.markdown(
+    "<h1>🌿 AI-Based Plant Disease Detection</h1>",
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<p class="subtitle">Smart plant health analysis using Artificial Intelligence</p>',
+    unsafe_allow_html=True
+)
+
+st.markdown("""
+<div class="welcome">
+    <h3>Welcome to Plant Health Detection!</h3>
+    <p>Upload a plant leaf image or take a photo to identify
+    possible plant diseases quickly and easily.</p>
+</div>
+""", unsafe_allow_html=True)
+
+
+# Image input
+st.subheader("📷 Select Your Leaf Image")
 
 mode = st.radio(
     "Choose input method",
@@ -61,13 +137,14 @@ mode = st.radio(
 
 if mode == "Upload image":
     file = st.file_uploader(
-        "Choose an image",
+        "Upload a clear plant leaf image",
         type=["jpg", "jpeg", "png"]
     )
 else:
     file = st.camera_input("Take a leaf photo")
 
 
+# Non-leaf object labels
 obvious_objects = {
     "book", "book_jacket", "binder", "envelope",
     "packet", "carton", "rocking_chair",
@@ -82,12 +159,13 @@ if file:
 
     st.image(
         img,
-        caption="Selected image",
+        caption="Selected plant image",
         width="stretch"
     )
 
-    # Stage 1: Preliminary object screening
+    # Stage 1: Preliminary image screening
     object_img = img.resize((224, 224))
+
     object_array = np.array(
         object_img,
         dtype="float32"
@@ -111,15 +189,17 @@ if file:
         for _, label, _ in results
     ]
 
-    st.subheader("Preliminary image screening")
+    st.subheader("🔍 Image Screening")
 
     if any(label in obvious_objects for label in labels):
+
         st.error(
             "This image appears to contain a non-leaf object. "
             "Please upload a clear plant leaf image."
         )
 
         st.write("Detected object labels:")
+
         for _, label, probability in results:
             st.write(
                 f"- {label}: {probability * 100:.2f}%"
@@ -129,7 +209,7 @@ if file:
 
     st.info(
         "No obvious non-leaf object was detected. "
-        "Please check the image yourself."
+        "Please check that your image shows a real plant leaf."
     )
 
     confirmed = st.checkbox(
@@ -137,13 +217,15 @@ if file:
     )
 
     if not confirmed:
+
         st.warning(
             "Please confirm the image before continuing."
         )
 
     else:
-        # Stage 2: Existing disease classifier
-        st.subheader("Plant disease classification")
+
+        # Stage 2: CNN disease classification
+        st.subheader("🌱 Plant Disease Classification")
 
         x = np.array(
             img.resize((IMG, IMG)),
@@ -158,18 +240,27 @@ if file:
         top = np.argsort(probs)[::-1][:3]
 
         st.success(
-            f"Predicted class: {clean(class_names[top[0]])}"
+            f"Predicted Class: {clean(class_names[top[0]])}"
         )
 
-        st.write(
-            f"Confidence Score: "
+        st.metric(
+            "Confidence Score",
             f"{probs[top[0]] * 100:.2f}%"
         )
 
-        st.write("Top 3 predictions:")
+        st.subheader("Top 3 Predictions")
 
         for i in top:
             st.write(
-                f"- {clean(class_names[i])}: "
+                f"🌿 {clean(class_names[i])}: "
                 f"{probs[i] * 100:.2f}%"
             )
+
+
+# Footer
+st.markdown("""
+<div class="footer">
+    🌿 AI-Based Plant Disease Detection and Classification<br>
+    Department of Electronics and Communication Engineering
+</div>
+""", unsafe_allow_html=True)
