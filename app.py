@@ -261,6 +261,6 @@ if file:
 st.markdown("""
 <div class="footer">
     🌿 AI-Based Plant Disease Detection and Classification<br>
-    Department of Electronics and Communication Engineering
+    "Detect Early,Protect Crops,Grow a Better Future"
 </div>
 """, unsafe_allow_html=True)
