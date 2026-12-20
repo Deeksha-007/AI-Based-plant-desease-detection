@@ -13,58 +13,50 @@ from tensorflow.keras.applications.mobilenet_v2 import (
 
 IMG = 128
 
-# Page configuration
 st.set_page_config(
     page_title="AI Plant Disease Detection",
     page_icon="🌿",
     layout="centered"
 )
 
-# Nature-inspired styling
 st.markdown("""
 <style>
-    .stApp {
-        background-color: #f5faf5;
-    }
-
-    h1 {
-        color: #246b45;
-        text-align: center;
-        font-size: 34px;
-    }
-
-    h2, h3 {
-        color: #28734b;
-    }
-
-    .subtitle {
-        text-align: center;
-        color: #607568;
-        font-size: 17px;
-        margin-bottom: 25px;
-    }
-
-    .welcome {
-        background-color: #e5f3e8;
-        padding: 18px;
-        border-radius: 12px;
-        text-align: center;
-        color: #285c3c;
-        margin-bottom: 22px;
-    }
-
-    .footer {
-        text-align: center;
-        color: #718477;
-        font-size: 13px;
-        padding: 25px 0 10px 0;
-    }
-
-    div.stButton > button {
-        background-color: #28734b;
-        color: white;
-        border-radius: 8px;
-    }
+.stApp {
+    background-color: #f5faf5;
+}
+h1 {
+    color: #246b45;
+    text-align: center;
+    font-size: 34px;
+}
+h2, h3 {
+    color: #28734b;
+}
+.subtitle {
+    text-align: center;
+    color: #607568;
+    font-size: 17px;
+    margin-bottom: 25px;
+}
+.welcome {
+    background-color: #e5f3e8;
+    padding: 18px;
+    border-radius: 12px;
+    text-align: center;
+    color: #285c3c;
+    margin-bottom: 22px;
+}
+.footer {
+    text-align: center;
+    color: #718477;
+    font-size: 13px;
+    padding: 25px 0 10px 0;
+}
+div.stButton > button {
+    background-color: #28734b;
+    color: white;
+    border-radius: 8px;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -86,7 +78,7 @@ def build_model(n):
     ])
 
 
-# Load trained model and screening model
+# Load trained model
 @st.cache_resource
 def load():
     with open("class_names.json") as f:
@@ -118,7 +110,7 @@ if "image_bytes" not in st.session_state:
     st.session_state.image_bytes = None
 
 
-# Common heading
+# Website heading
 st.markdown(
     "<h1>🌿 AI-Based Plant Disease Detection</h1>",
     unsafe_allow_html=True
@@ -130,7 +122,7 @@ st.markdown(
 )
 
 
-# Non-leaf object labels for preliminary screening
+# Non-leaf object labels
 obvious_objects = {
     "book", "book_jacket", "binder", "envelope",
     "packet", "carton", "rocking_chair",
@@ -232,7 +224,7 @@ if st.session_state.page == "home":
                 "I confirm that this image clearly shows a real plant leaf."
             )
 
-            # Automatically navigate when checkbox is selected
+            # Automatically open results page
             if confirmed:
 
                 buffer = BytesIO()
@@ -257,13 +249,6 @@ elif st.session_state.page == "result":
             BytesIO(st.session_state.image_bytes)
         ).convert("RGB")
 
-        # Display smaller image preview
-        st.image(
-            img,
-            caption="Uploaded Leaf Image",
-            width=180
-        )
-
         # CNN disease classification
         x = np.array(
             img.resize((IMG, IMG)),
@@ -277,30 +262,44 @@ elif st.session_state.page == "result":
 
         top = np.argsort(probs)[::-1][:3]
 
-        # Predicted disease
-        st.success(
-            f"Predicted Class: {clean(class_names[top[0]])}"
-        )
+        # Side-by-side layout
+        col1, col2 = st.columns([1, 1.4])
 
-        # Confidence score
-        st.metric(
-            "Confidence Score",
-            f"{probs[top[0]] * 100:.2f}%"
-        )
+        with col1:
+            st.image(
+                img,
+                caption="Uploaded Leaf Image",
+                width="stretch"
+            )
 
-        # Top 3 predictions
+        with col2:
+            st.markdown("### Predicted Class")
+
+            st.success(clean(class_names[top[0]]))
+
+            st.markdown("### Confidence Score")
+
+            st.metric(
+                label="",
+                value=f"{probs[top[0]] * 100:.2f}%"
+            )
+
+        # Top 3 predictions below
+        st.divider()
+
         st.subheader("Top 3 Predictions")
 
         for i in top:
             st.write(
-                f"🌿 {clean(class_names[i])}: "
+                f"🌿 *{clean(class_names[i])}:* "
                 f"{probs[i] * 100:.2f}%"
             )
 
     else:
         st.warning("No image found. Please upload an image again.")
 
-    # Return to home page
+    st.divider()
+
     if st.button("⬅️ Back to Home"):
 
         st.session_state.page = "home"
