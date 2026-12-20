@@ -2,6 +2,8 @@ import json
 import numpy as np
 import streamlit as st
 from PIL import Image
+from io import BytesIO
+
 from tensorflow.keras import layers, models
 from tensorflow.keras.applications import MobileNetV2
 from tensorflow.keras.applications.mobilenet_v2 import (
@@ -62,20 +64,12 @@ st.markdown("""
         background-color: #28734b;
         color: white;
         border-radius: 8px;
-        width: 100%;
-    }
-
-    .result-card {
-        background-color: #e5f3e8;
-        padding: 20px;
-        border-radius: 12px;
-        margin-top: 15px;
     }
 </style>
 """, unsafe_allow_html=True)
 
 
-# Build CNN model
+# CNN model architecture
 def build_model(n):
     return models.Sequential([
         layers.Input((IMG, IMG, 3)),
@@ -92,7 +86,7 @@ def build_model(n):
     ])
 
 
-# Load trained model
+# Load trained model and screening model
 @st.cache_resource
 def load():
     with open("class_names.json") as f:
@@ -109,8 +103,8 @@ def load():
     return model, names, object_model
 
 
-def clean(n):
-    return n.replace("_", " ").strip()
+def clean(name):
+    return name.replace("_", " ").strip()
 
 
 model, class_names, object_model = load()
@@ -120,8 +114,8 @@ model, class_names, object_model = load()
 if "page" not in st.session_state:
     st.session_state.page = "home"
 
-if "result" not in st.session_state:
-    st.session_state.result = None
+if "image_bytes" not in st.session_state:
+    st.session_state.image_bytes = None
 
 
 # Common heading
@@ -136,10 +130,19 @@ st.markdown(
 )
 
 
-# --------------------------------
-# PAGE 1: WELCOME PAGE
-# --------------------------------
+# Non-leaf object labels for preliminary screening
+obvious_objects = {
+    "book", "book_jacket", "binder", "envelope",
+    "packet", "carton", "rocking_chair",
+    "folding_chair", "chair", "dining_table",
+    "park_bench", "plate_rack", "handbag",
+    "water_bottle", "desk", "table"
+}
 
+
+# -------------------------------------------------
+# HOME PAGE
+# -------------------------------------------------
 if st.session_state.page == "home":
 
     st.markdown("""
@@ -161,14 +164,10 @@ if st.session_state.page == "home":
     if mode == "Upload image":
         file = st.file_uploader(
             "Upload a clear plant leaf image",
-            type=["jpg", "jpeg", "png"],
-            key="upload_image"
+            type=["jpg", "jpeg", "png"]
         )
     else:
-        file = st.camera_input(
-            "Take a leaf photo",
-            key="camera_image"
-        )
+        file = st.camera_input("Take a leaf photo")
 
     if file is not None:
 
@@ -176,151 +175,136 @@ if st.session_state.page == "home":
 
         st.image(
             img,
-            caption="Selected leaf image",
-            width=220
+            caption="Selected plant image",
+            width="stretch"
         )
 
-        if st.button("🌱 Analyse Image"):
+        # Preliminary image screening
+        object_img = img.resize((224, 224))
 
-            # Non-leaf object labels
-            obvious_objects = {
-                "book", "book_jacket", "binder", "envelope",
-                "packet", "carton", "rocking_chair",
-                "folding_chair", "chair", "dining_table",
-                "park_bench", "plate_rack", "handbag",
-                "water_bottle", "desk", "table"
-            }
+        object_array = np.array(
+            object_img,
+            dtype="float32"
+        )
 
-            # Preliminary image screening
-            object_img = img.resize((224, 224))
+        object_array = preprocess_input(object_array)
+        object_array = object_array[np.newaxis, ...]
 
-            object_array = np.array(
-                object_img,
-                dtype="float32"
+        predictions = object_model.predict(
+            object_array,
+            verbose=0
+        )
+
+        results = decode_predictions(
+            predictions,
+            top=5
+        )[0]
+
+        labels = [
+            label.lower()
+            for _, label, _ in results
+        ]
+
+        st.subheader("🔍 Image Screening")
+
+        if any(label in obvious_objects for label in labels):
+
+            st.error(
+                "This image appears to contain a non-leaf object. "
+                "Please upload a clear plant leaf image."
             )
 
-            object_array = preprocess_input(object_array)
-            object_array = object_array[np.newaxis, ...]
+            st.write("Detected object labels:")
 
-            predictions = object_model.predict(
-                object_array,
-                verbose=0
-            )
-
-            results = decode_predictions(
-                predictions,
-                top=5
-            )[0]
-
-            labels = [
-                label.lower()
-                for _, label, _ in results
-            ]
-
-            # Reject selected obvious non-leaf objects
-            if any(label in obvious_objects for label in labels):
-
-                st.error(
-                    "This image appears to contain a non-leaf object. "
-                    "Please upload a clear plant leaf image."
+            for _, label, probability in results:
+                st.write(
+                    f"- {label}: {probability * 100:.2f}%"
                 )
 
-                st.write("Detected object labels:")
+        else:
 
-                for _, label, probability in results:
-                    st.write(
-                        f"- {label}: {probability * 100:.2f}%"
-                    )
+            st.info(
+                "No obvious non-leaf object was detected. "
+                "Please check that your image shows a real plant leaf."
+            )
 
-            else:
+            confirmed = st.checkbox(
+                "I confirm that this image clearly shows a real plant leaf."
+            )
 
-                # CNN classification
-                x = np.array(
-                    img.resize((IMG, IMG)),
-                    dtype="float32"
-                ) / 255.0
+            # Automatically navigate when checkbox is selected
+            if confirmed:
 
-                probs = model.predict(
-                    x[np.newaxis, ...],
-                    verbose=0
-                )[0]
+                buffer = BytesIO()
+                img.save(buffer, format="PNG")
 
-                top = np.argsort(probs)[::-1][:3]
-
-                # Save results for next page
-                st.session_state.result = {
-                    "image": img,
-                    "predicted": clean(class_names[top[0]]),
-                    "confidence": probs[top[0]] * 100,
-                    "top3": [
-                        (
-                            clean(class_names[i]),
-                            probs[i] * 100
-                        )
-                        for i in top
-                    ]
-                }
-
+                st.session_state.image_bytes = buffer.getvalue()
                 st.session_state.page = "result"
 
                 st.rerun()
 
 
-# --------------------------------
-# PAGE 2: RESULT PAGE
-# --------------------------------
-
+# -------------------------------------------------
+# RESULTS PAGE
+# -------------------------------------------------
 elif st.session_state.page == "result":
 
     st.subheader("🌱 Plant Disease Detection Result")
 
-    result = st.session_state.result
+    if st.session_state.image_bytes is not None:
 
-    col1, col2 = st.columns(2)
+        img = Image.open(
+            BytesIO(st.session_state.image_bytes)
+        ).convert("RGB")
 
-    with col1:
+        # Display smaller image preview
         st.image(
-            result["image"],
+            img,
             caption="Uploaded Leaf Image",
             width=180
         )
 
-    with col2:
-        st.markdown(
-            f"""
-            <div class="result-card">
-                <h3>Predicted Disease</h3>
-                <p>{result["predicted"]}</p>
-            </div>
-            """,
-            unsafe_allow_html=True
+        # CNN disease classification
+        x = np.array(
+            img.resize((IMG, IMG)),
+            dtype="float32"
+        ) / 255.0
+
+        probs = model.predict(
+            x[np.newaxis, ...],
+            verbose=0
+        )[0]
+
+        top = np.argsort(probs)[::-1][:3]
+
+        # Predicted disease
+        st.success(
+            f"Predicted Class: {clean(class_names[top[0]])}"
         )
 
+        # Confidence score
         st.metric(
             "Confidence Score",
-            f'{result["confidence"]:.2f}%'
+            f"{probs[top[0]] * 100:.2f}%"
         )
 
-    st.divider()
+        # Top 3 predictions
+        st.subheader("Top 3 Predictions")
 
-    st.subheader("📊 Top 3 Predictions")
+        for i in top:
+            st.write(
+                f"🌿 {clean(class_names[i])}: "
+                f"{probs[i] * 100:.2f}%"
+            )
 
-    for name, score in result["top3"]:
+    else:
+        st.warning("No image found. Please upload an image again.")
 
-        st.write(f"🌿 {name}")
-
-        st.progress(
-            min(float(score) / 100, 1.0)
-        )
-
-        st.caption(f"Confidence: {score:.2f}%")
-
-    st.divider()
-
+    # Return to home page
     if st.button("⬅️ Back to Home"):
 
         st.session_state.page = "home"
-        st.session_state.result = None
+        st.session_state.image_bytes = None
 
         st.rerun()
 
