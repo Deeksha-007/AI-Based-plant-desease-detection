@@ -18,7 +18,7 @@ st.set_page_config(
     layout="centered"
 )
 
-# Simple nature-inspired styling
+# Nature-inspired styling
 st.markdown("""
 <style>
     .stApp {
@@ -62,11 +62,20 @@ st.markdown("""
         background-color: #28734b;
         color: white;
         border-radius: 8px;
+        width: 100%;
+    }
+
+    .result-card {
+        background-color: #e5f3e8;
+        padding: 20px;
+        border-radius: 12px;
+        margin-top: 15px;
     }
 </style>
 """, unsafe_allow_html=True)
 
 
+# Build CNN model
 def build_model(n):
     return models.Sequential([
         layers.Input((IMG, IMG, 3)),
@@ -83,6 +92,7 @@ def build_model(n):
     ])
 
 
+# Load trained model
 @st.cache_resource
 def load():
     with open("class_names.json") as f:
@@ -106,7 +116,15 @@ def clean(n):
 model, class_names, object_model = load()
 
 
-# Website heading
+# Session state
+if "page" not in st.session_state:
+    st.session_state.page = "home"
+
+if "result" not in st.session_state:
+    st.session_state.result = None
+
+
+# Common heading
 st.markdown(
     "<h1>🌿 AI-Based Plant Disease Detection</h1>",
     unsafe_allow_html=True
@@ -117,150 +135,200 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-st.markdown("""
-<div class="welcome">
-    <h3>Welcome to Plant Health Detection!</h3>
-    <p>Upload a plant leaf image or take a photo to identify
-    possible plant diseases quickly and easily.</p>
-</div>
-""", unsafe_allow_html=True)
 
+# --------------------------------
+# PAGE 1: WELCOME PAGE
+# --------------------------------
 
-# Image input
-st.subheader("📷 Select Your Leaf Image")
+if st.session_state.page == "home":
 
-mode = st.radio(
-    "Choose input method",
-    ["Upload image", "Take a photo"],
-    horizontal=True
-)
+    st.markdown("""
+    <div class="welcome">
+        <h3>Welcome to Plant Health Detection!</h3>
+        <p>Upload a plant leaf image or take a photo to identify
+        possible plant diseases quickly and easily.</p>
+    </div>
+    """, unsafe_allow_html=True)
 
-if mode == "Upload image":
-    file = st.file_uploader(
-        "Upload a clear plant leaf image",
-        type=["jpg", "jpeg", "png"]
-    )
-else:
-    file = st.camera_input("Take a leaf photo")
+    st.subheader("📷 Select Your Leaf Image")
 
-
-# Non-leaf object labels
-obvious_objects = {
-    "book", "book_jacket", "binder", "envelope",
-    "packet", "carton", "rocking_chair",
-    "folding_chair", "chair", "dining_table",
-    "park_bench", "plate_rack", "handbag",
-    "water_bottle", "desk", "table"
-}
-
-
-if file:
-    img = Image.open(file).convert("RGB")
-
-    st.image(
-        img,
-        caption="Selected plant image",
-        width="stretch"
+    mode = st.radio(
+        "Choose input method",
+        ["Upload image", "Take a photo"],
+        horizontal=True
     )
 
-    # Stage 1: Preliminary image screening
-    object_img = img.resize((224, 224))
-
-    object_array = np.array(
-        object_img,
-        dtype="float32"
-    )
-
-    object_array = preprocess_input(object_array)
-    object_array = object_array[np.newaxis, ...]
-
-    predictions = object_model.predict(
-        object_array,
-        verbose=0
-    )
-
-    results = decode_predictions(
-        predictions,
-        top=5
-    )[0]
-
-    labels = [
-        label.lower()
-        for _, label, _ in results
-    ]
-
-    st.subheader("🔍 Image Screening")
-
-    if any(label in obvious_objects for label in labels):
-
-        st.error(
-            "This image appears to contain a non-leaf object. "
-            "Please upload a clear plant leaf image."
+    if mode == "Upload image":
+        file = st.file_uploader(
+            "Upload a clear plant leaf image",
+            type=["jpg", "jpeg", "png"],
+            key="upload_image"
+        )
+    else:
+        file = st.camera_input(
+            "Take a leaf photo",
+            key="camera_image"
         )
 
-        st.write("Detected object labels:")
+    if file is not None:
 
-        for _, label, probability in results:
-            st.write(
-                f"- {label}: {probability * 100:.2f}%"
+        img = Image.open(file).convert("RGB")
+
+        st.image(
+            img,
+            caption="Selected leaf image",
+            width=220
+        )
+
+        if st.button("🌱 Analyse Image"):
+
+            # Non-leaf object labels
+            obvious_objects = {
+                "book", "book_jacket", "binder", "envelope",
+                "packet", "carton", "rocking_chair",
+                "folding_chair", "chair", "dining_table",
+                "park_bench", "plate_rack", "handbag",
+                "water_bottle", "desk", "table"
+            }
+
+            # Preliminary image screening
+            object_img = img.resize((224, 224))
+
+            object_array = np.array(
+                object_img,
+                dtype="float32"
             )
 
-        st.stop()
+            object_array = preprocess_input(object_array)
+            object_array = object_array[np.newaxis, ...]
 
-    st.info(
-        "No obvious non-leaf object was detected. "
-        "Please check that your image shows a real plant leaf."
-    )
+            predictions = object_model.predict(
+                object_array,
+                verbose=0
+            )
 
-    confirmed = st.checkbox(
-        "I confirm that this image clearly shows a real plant leaf."
-    )
+            results = decode_predictions(
+                predictions,
+                top=5
+            )[0]
 
-    if not confirmed:
+            labels = [
+                label.lower()
+                for _, label, _ in results
+            ]
 
-        st.warning(
-            "Please confirm the image before continuing."
+            # Reject selected obvious non-leaf objects
+            if any(label in obvious_objects for label in labels):
+
+                st.error(
+                    "This image appears to contain a non-leaf object. "
+                    "Please upload a clear plant leaf image."
+                )
+
+                st.write("Detected object labels:")
+
+                for _, label, probability in results:
+                    st.write(
+                        f"- {label}: {probability * 100:.2f}%"
+                    )
+
+            else:
+
+                # CNN classification
+                x = np.array(
+                    img.resize((IMG, IMG)),
+                    dtype="float32"
+                ) / 255.0
+
+                probs = model.predict(
+                    x[np.newaxis, ...],
+                    verbose=0
+                )[0]
+
+                top = np.argsort(probs)[::-1][:3]
+
+                # Save results for next page
+                st.session_state.result = {
+                    "image": img,
+                    "predicted": clean(class_names[top[0]]),
+                    "confidence": probs[top[0]] * 100,
+                    "top3": [
+                        (
+                            clean(class_names[i]),
+                            probs[i] * 100
+                        )
+                        for i in top
+                    ]
+                }
+
+                st.session_state.page = "result"
+
+                st.rerun()
+
+
+# --------------------------------
+# PAGE 2: RESULT PAGE
+# --------------------------------
+
+elif st.session_state.page == "result":
+
+    st.subheader("🌱 Plant Disease Detection Result")
+
+    result = st.session_state.result
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.image(
+            result["image"],
+            caption="Uploaded Leaf Image",
+            width=180
         )
 
-    else:
-
-        # Stage 2: CNN disease classification
-        st.subheader("🌱 Plant Disease Classification")
-
-        x = np.array(
-            img.resize((IMG, IMG)),
-            dtype="float32"
-        ) / 255.0
-
-        probs = model.predict(
-            x[np.newaxis, ...],
-            verbose=0
-        )[0]
-
-        top = np.argsort(probs)[::-1][:3]
-
-        st.success(
-            f"Predicted Class: {clean(class_names[top[0]])}"
+    with col2:
+        st.markdown(
+            f"""
+            <div class="result-card">
+                <h3>Predicted Disease</h3>
+                <p>{result["predicted"]}</p>
+            </div>
+            """,
+            unsafe_allow_html=True
         )
 
         st.metric(
             "Confidence Score",
-            f"{probs[top[0]] * 100:.2f}%"
+            f'{result["confidence"]:.2f}%'
         )
 
-        st.subheader("Top 3 Predictions")
+    st.divider()
 
-        for i in top:
-            st.write(
-                f"🌿 {clean(class_names[i])}: "
-                f"{probs[i] * 100:.2f}%"
-            )
+    st.subheader("📊 Top 3 Predictions")
+
+    for name, score in result["top3"]:
+
+        st.write(f"🌿 {name}")
+
+        st.progress(
+            min(float(score) / 100, 1.0)
+        )
+
+        st.caption(f"Confidence: {score:.2f}%")
+
+    st.divider()
+
+    if st.button("⬅️ Back to Home"):
+
+        st.session_state.page = "home"
+        st.session_state.result = None
+
+        st.rerun()
 
 
 # Footer
 st.markdown("""
 <div class="footer">
     🌿 AI-Based Plant Disease Detection and Classification<br>
-    "Detect Early,Protect Crops,Grow a Better Future"
+    "Detect Early, Protect Crops, Grow a Better Future"
 </div>
 """, unsafe_allow_html=True)
