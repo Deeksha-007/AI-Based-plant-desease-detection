@@ -163,8 +163,15 @@ if st.session_state.page == "home":
 
     if file is not None:
 
+        # Read uploaded image and convert to RGB
         img = Image.open(file).convert("RGB")
 
+        # Temporary image diagnostics
+        st.write("Image mode:", img.mode)
+        st.write("Image size:", img.size)
+        st.write("Image shape:", np.array(img).shape)
+
+        # Display original uploaded image
         st.image(
             img,
             caption="Selected plant image",
@@ -224,7 +231,7 @@ if st.session_state.page == "home":
                 "I confirm that this image clearly shows a real plant leaf."
             )
 
-            # Automatically open results page
+            # Open results page after confirmation
             if confirmed:
 
                 buffer = BytesIO()
@@ -284,7 +291,7 @@ elif st.session_state.page == "result":
                 value=f"{probs[top[0]] * 100:.2f}%"
             )
 
-        # Top 3 predictions below
+        # Top 3 predictions
         st.divider()
 
         st.subheader("Top 3 Predictions")
